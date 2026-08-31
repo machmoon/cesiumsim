@@ -92,7 +92,7 @@ export interface Playground {
 }
 
 export interface MissionPlayground extends Playground {
-  missionType: "supply-drop" | "altitude-climb" | "target-id" | "multi-stop";
+  missionType: "supply-drop" | "altitude-climb" | "target-id" | "multi-stop" | "bike-infra-survey";
   missionGoal: string;
   missionTargets: MissionTarget[];
   ascentTarget?: number;

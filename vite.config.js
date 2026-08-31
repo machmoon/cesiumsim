@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  base: '/dac/',
   server: {
     port: 4173,
     open: true,

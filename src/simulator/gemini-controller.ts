@@ -3,7 +3,10 @@ import { GoogleGenAI } from "@google/genai";
 import {
   DIRECTION_KEYS,
   GEMINI_API_KEY,
-  GEMINI_PILOT_PROMPT,
+  GEMINI_FREE_FLIGHT_PROMPT,
+  buildBikeSurveyPrompt,
+  buildGeminiMissionPrompt,
+  type GeminiMissionContext,
 } from "./config";
 
 type GeminiCommand = {
@@ -17,6 +20,7 @@ type GeminiControllerOptions = {
   keyState: Set<string>;
   setSpeedMultiplier: (value: number) => void;
   resetSpeed: () => void;
+  getMissionContext?: () => GeminiMissionContext | null;
 };
 
 export class GeminiController {
@@ -27,6 +31,8 @@ export class GeminiController {
   private readonly setSpeedMultiplier: (value: number) => void;
 
   private readonly resetSpeed: () => void;
+
+  private readonly getMissionContext: (() => GeminiMissionContext | null) | null;
 
   private active = false;
 
@@ -45,6 +51,7 @@ export class GeminiController {
     this.keyState = options.keyState;
     this.setSpeedMultiplier = options.setSpeedMultiplier;
     this.resetSpeed = options.resetSpeed;
+    this.getMissionContext = options.getMissionContext ?? null;
   }
 
   toggle(): void {
@@ -143,7 +150,7 @@ export class GeminiController {
       if (this.recorder && this.recorder.state === "recording") {
         this.recorder.stop();
       }
-    }, 5000);
+    }, 2000);
   }
 
   private parseCommands(text: string): GeminiCommand[] {
@@ -167,6 +174,34 @@ export class GeminiController {
     });
 
     return commands;
+  }
+
+  private extractObservations(text: string): string[] {
+    return text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /^OBSERVATION\s*:/i.test(line));
+  }
+
+  private logObservations(observations: string[]): void {
+    if (observations.length === 0) return;
+    const log = document.getElementById("survey-log");
+    const ctx = this.getMissionContext ? this.getMissionContext() : null;
+    const where = ctx ? ` @ ${ctx.droneHeadingDeg.toFixed(0)}° / ${ctx.droneAltMslM.toFixed(0)}m MSL` : "";
+
+    observations.forEach((obs) => {
+      console.log(`[BikeSurvey]${where} ${obs}`);
+      if (log) {
+        const entry = document.createElement("div");
+        entry.style.cssText = "padding: 0.25rem 0; border-bottom: 1px solid rgba(133,175,255,0.15); font-size: 0.78rem;";
+        entry.textContent = obs.replace(/^OBSERVATION\s*:\s*/i, "");
+        log.appendChild(entry);
+        log.scrollTop = log.scrollHeight;
+      }
+    });
+
+    const panel = document.getElementById("survey-panel");
+    if (panel) panel.style.display = "flex";
   }
 
   private executeCommands(commands: GeminiCommand[]): void {
@@ -195,7 +230,8 @@ export class GeminiController {
       return;
     }
 
-    this.setSpeedMultiplier(command.speed);
+    const bikeScaledMultiplier = 0.6 + (Math.min(100, command.speed) / 100) * 1.4;
+    this.setSpeedMultiplier(bikeScaledMultiplier);
 
     if (textElement) {
       const remaining = [command, ...this.commandQueue]
@@ -210,7 +246,7 @@ export class GeminiController {
       this.keyState.delete(key);
       this.commandTimer = window.setTimeout(
         () => this.executeNextCommand(textElement),
-        100,
+        20,
       );
     }, command.time * 1000);
   }
@@ -231,15 +267,25 @@ export class GeminiController {
         textElement.textContent = "Thinking...";
       }
 
+      const missionCtx = this.getMissionContext ? this.getMissionContext() : null;
+      let promptText: string;
+      if (!missionCtx) {
+        promptText = GEMINI_FREE_FLIGHT_PROMPT;
+      } else if (missionCtx.missionType === "bike-infra-survey") {
+        promptText = buildBikeSurveyPrompt(missionCtx);
+      } else {
+        promptText = buildGeminiMissionPrompt(missionCtx);
+      }
+
       const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
       const response = await ai.models.generateContentStream({
-        model: "gemini-3-flash-preview",
+        model: "gemini-2.0-flash",
         contents: [
           {
             role: "user",
             parts: [
               { inlineData: { data: base64, mimeType } },
-              { text: GEMINI_PILOT_PROMPT },
+              { text: promptText },
             ],
           },
         ],
@@ -251,6 +297,9 @@ export class GeminiController {
           fullText += chunk.text;
         }
       }
+
+      const observations = this.extractObservations(fullText);
+      this.logObservations(observations);
 
       const commands = this.parseCommands(fullText);
       if (commands.length > 0) {

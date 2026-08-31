@@ -65,6 +65,12 @@
       <div id="hud-altitude-agl">0 ft</div>
       <div>Altitude (MSL)</div>
       <div id="hud-altitude-msl">0 ft</div>
+      <div>Heading</div>
+      <div id="hud-heading">0.0 deg</div>
+      <div>Attitude</div>
+      <div id="hud-attitude">0.0 deg / 0.0 deg</div>
+      <div>Position</div>
+      <div id="hud-position">--</div>
       <div>Bldg Collision</div>
       <div id="hud-building-col">OFF</div>
       <div>AGL Ceiling</div>
@@ -124,6 +130,9 @@
       <button id="mission-canyon" class="speed-btn" type="button" style="padding: 0.32rem 0.5rem;">B2</button>
       <button id="mission-firefighter" class="speed-btn" type="button" style="padding: 0.32rem 0.5rem;">B3</button>
       <button id="mission-multistop" class="speed-btn" type="button" style="padding: 0.32rem 0.5rem;">B4</button>
+      <button id="mission-davis-bike-survey" class="speed-btn" type="button"
+        style="padding: 0.32rem 0.5rem; background: #1f4d2b; color: #c8f7d4;"
+        title="Davis Bike-Infra Survey — fly Gemini along 3rd St and score cyclist safety">B5 Bike</button>
     </div>
     <div id="metrics-bar" style="margin-top: 0.4rem; font-size: 0.85rem; color: #aaa;">
       <span id="metrics-display">Collisions: 0 | Waypoints: 0/0 | Score: -</span>
@@ -181,6 +190,62 @@
   </div>
 
   <div id="mission-toast" class="mission-toast">Team 1 Reached</div>
+
+  <div id="survey-panel" style="
+    display: none;
+    flex-direction: column;
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    z-index: 50;
+    width: 22rem;
+    max-height: 60vh;
+    background: rgba(8, 18, 14, 0.92);
+    border: 1px solid rgba(120, 220, 160, 0.45);
+    border-radius: 6px;
+    padding: 0.75rem 0.9rem;
+    color: #c8f7d4;
+    font-family: 'Space Mono', monospace;
+    box-shadow: 0 0 24px rgba(80, 220, 140, 0.18);
+  ">
+    <div style="
+      font-size: 0.7rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #6ee7a3;
+      margin-bottom: 0.4rem;
+    ">Live Bike-Infra Scoring</div>
+    <div id="survey-log" style="overflow-y: auto; flex: 1; line-height: 1.45;"></div>
+  </div>
+
+  <div id="gemini-overlay" style="
+    display: none;
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 50;
+    background: rgba(8, 12, 22, 0.88);
+    border: 1px solid rgba(133, 175, 255, 0.45);
+    border-radius: 6px;
+    padding: 0.75rem 1.1rem;
+    color: #d9ecff;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    max-width: 32rem;
+    white-space: pre-wrap;
+    box-shadow: 0 0 24px rgba(80, 140, 255, 0.25);
+  ">
+    <div style="
+      font-size: 0.7rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #85afff;
+      margin-bottom: 0.35rem;
+    ">Gemini Pilot &middot; press V to toggle</div>
+    <div id="gemini-text">Idle</div>
+  </div>
 
 </body>
 

@@ -31,6 +31,7 @@ import { forestSupplyDropMission } from "./playgrounds/missions/scenarios/forest
 import { canyonTerrainMission } from "./playgrounds/missions/scenarios/canyon-terrain";
 import { firefighterIdMission } from "./playgrounds/missions/scenarios/firefighter-id";
 import { multiStopDeliveryMission } from "./playgrounds/missions/scenarios/multi-stop-delivery";
+import { davisBikeSurveyMission } from "./playgrounds/missions/scenarios/davis-bike-survey";
 import { createMissionBenchmarkRunner } from "./playgrounds/missions/benchmark-runner";
 import type { MissionPlayground } from "./playgrounds/missions/types";
 import { HudElements, getHudElements, setFlightStatus, createCloudFogOverlay, createFpvOverlay, createCollisionDialog, showCollisionDialog, updateSpeedTierHud, showBenchmarkResults, showBatchResults, showMissionToast } from "./hud";
@@ -762,7 +763,7 @@ export function startSimulator(): void {
     const result = loadPlaygroundAssets(playground, viewer);
     playgroundObstacleEntities = result.obstacleEntities;
     viewer.terrainProvider = result.terrainProvider;
-    if (googleTilesRef) googleTilesRef.show = false;
+    if (cesiumTilesRef) cesiumTilesRef.show = false;
     if (osmBuildingsRef) osmBuildingsRef.show = false;
     activePlayground = playground;
 
@@ -780,7 +781,7 @@ export function startSimulator(): void {
     const result = loadPlaygroundAssets(mission, viewer);
     playgroundObstacleEntities = result.obstacleEntities;
     viewer.terrainProvider = result.terrainProvider;
-    if (googleTilesRef) googleTilesRef.show = false;
+    if (cesiumTilesRef) cesiumTilesRef.show = false;
     if (osmBuildingsRef) osmBuildingsRef.show = false;
 
     activeMissionPlayground = mission;
@@ -824,7 +825,7 @@ export function startSimulator(): void {
     if (worldTerrainProvider) {
       viewer.terrainProvider = worldTerrainProvider;
     }
-    if (googleTilesRef) googleTilesRef.show = true;
+    if (cesiumTilesRef) cesiumTilesRef.show = true;
     if (osmBuildingsRef) osmBuildingsRef.show = true;
 
     teleportTo(START_LOCATION);
@@ -892,6 +893,46 @@ export function startSimulator(): void {
     });
   }
 
+  function getGeminiMissionContext() {
+    if (!activeMissionPlayground) return null;
+
+    Cesium.Cartographic.fromCartesian(drone.position, Cesium.Ellipsoid.WGS84, scratch.cartographic);
+    const droneLatRad = scratch.cartographic.latitude;
+    const droneLonRad = scratch.cartographic.longitude;
+    const droneAltMslM = scratch.cartographic.height;
+    const droneHeadingRad = Cesium.Math.zeroToTwoPi(drone.heading);
+    const droneHeadingDeg = Cesium.Math.toDegrees(droneHeadingRad);
+
+    const dronePoint = Cesium.Cartographic.fromRadians(droneLonRad, droneLatRad);
+    const targets = activeMissionPlayground.missionTargets.map((t) => {
+      const targetPoint = Cesium.Cartographic.fromDegrees(t.position.lon, t.position.lat, t.position.height);
+      const geodesic = new Cesium.EllipsoidGeodesic(dronePoint, targetPoint);
+      const horizontalDistanceM = geodesic.surfaceDistance;
+      const bearingFromDroneRad = geodesic.startHeading;
+      const bearingFromDroneDeg = (Cesium.Math.toDegrees(bearingFromDroneRad) + 360) % 360;
+      let relativeBearingDeg = bearingFromDroneDeg - droneHeadingDeg;
+      relativeBearingDeg = ((relativeBearingDeg + 540) % 360) - 180;
+      return {
+        id: t.id,
+        label: t.label,
+        isDistractor: t.isDistractor,
+        bearingFromDroneDeg,
+        relativeBearingDeg,
+        horizontalDistanceM,
+        verticalOffsetM: t.position.height - droneAltMslM,
+      };
+    });
+
+    return {
+      goal: activeMissionPlayground.missionGoal,
+      missionType: activeMissionPlayground.missionType,
+      droneHeadingDeg,
+      droneAltMslM,
+      targets,
+      ascentTargetM: activeMissionPlayground.ascentTarget,
+    };
+  }
+
   const geminiController = new GeminiController({
     getViewer: () => viewer,
     keyState,
@@ -901,6 +942,7 @@ export function startSimulator(): void {
     resetSpeed: () => {
       setSpeedTier(0);
     },
+    getMissionContext: getGeminiMissionContext,
   });
 
   function setupInputHandlers() {
@@ -984,6 +1026,7 @@ export function startSimulator(): void {
       { id: "mission-canyon", mission: canyonTerrainMission },
       { id: "mission-firefighter", mission: firefighterIdMission },
       { id: "mission-multistop", mission: multiStopDeliveryMission },
+      { id: "mission-davis-bike-survey", mission: davisBikeSurveyMission },
     ];
     for (const { id, mission } of missionBtns) {
       const btn = document.getElementById(id);
@@ -1001,6 +1044,15 @@ export function startSimulator(): void {
 
           switchToMission(mission);
           btn.blur();
+
+          // Auto-start the Gemini autopilot ~1.5s after teleport so the camera
+          // has settled and the first recorded clip shows the mission scene.
+          // If it's already flying, leave it alone.
+          window.setTimeout(() => {
+            if (!geminiController.isRunning()) {
+              geminiController.toggle();
+            }
+          }, 1500);
         });
       }
     }
@@ -1358,8 +1410,8 @@ export function startSimulator(): void {
     }
 
     // Apply visibility to 3D tile primitives (hidden when in playground mode)
-    if (googleTilesRef) {
-      googleTilesRef.show = !activePlayground && currentCesiumFade > 0.01;
+    if (cesiumTilesRef) {
+      cesiumTilesRef.show = !activePlayground && currentCesiumFade > 0.01;
     }
     if (osmBuildingsRef) {
       osmBuildingsRef.show = !activePlayground && currentCesiumFade > 0.01;
